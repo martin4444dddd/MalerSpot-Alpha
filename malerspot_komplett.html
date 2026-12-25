@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MalerSpot – Handwerker-Plattform Dresden &amp; Umgebung</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #F7F5F0;
+      --card: #FFFFFF;
+      --accent: #3D5A45;
+      --accent-hover: #2E4635;
+      --sand: #E6E2D8;
+      --text: #2C332E;
+      --muted: #5F6B62;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .bg-accent { background-color: var(--accent); }
+    .bg-accent:hover { background-color: var(--accent-hover); }
+    .text-accent { color: var(--accent); }
+    .border-sand { border-color: var(--sand); }
+    .bg-sand { background-color: var(--sand); }
+    #map { height: 65vh; min-height: 420px; border-radius: 1rem; z-index: 1; }
+    .leaflet-popup-content-wrapper { border-radius: 0.75rem; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-40 bg-[#F7F5F0]/95 backdrop-blur border-b border-sand">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-accent text-white flex items-center justify-center font-bold text-lg shadow-sm">M</div>
+          <div>
+            <h1 class="text-lg font-bold leading-tight tracking-tight">MalerSpot</h1>
+            <p class="text-[11px] text-[#5F6B62]">Handwerker-Referenzen · Dresden &amp; Umgebung</p>
+          </div>
+        </div>
+        <button onclick="openAddModal()" class="md:hidden bg-accent text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm">
+          + Projekt
+        </button>
+      </div>
+
+      <div class="flex flex-1 max-w-md mx-0 md:mx-4">
+        <input id="searchInput" type="text" placeholder="Suche nach Straße, Ort, Firma oder Leistung..."
+          class="w-full px-3.5 py-2 text-sm rounded-xl bg-white border border-sand focus:outline-none focus:ring-2 focus:ring-[#3D5A45]/30" />
+      </div>
+
+      <div class="flex items-center gap-2 justify-between md:justify-end">
+        <div class="inline-flex rounded-xl bg-sand p-1">
+          <button id="tabGallery" onclick="switchView('gallery')"
+            class="px-3.5 py-1.5 text-sm font-medium rounded-lg bg-white text-[#2C332E] shadow-sm transition">
+            Galerie
+          </button>
+          <button id="tabMap" onclick="switchView('map')"
+            class="px-3.5 py-1.5 text-sm font-medium rounded-lg text-[#5F6B62] hover:text-[#2C332E] transition">
+            Kartenansicht
+          </button>
+        </div>
+        <button onclick="openAddModal()" class="hidden md:inline-flex items-center gap-1.5 bg-accent text-white text-sm font-semibold px-4 py-2 rounded-xl shadow-sm transition">
+          + Projekt hinzufügen
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+    <!-- Hero / Filter -->
+    <section class="mb-6">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
+        <div>
+          <h2 class="text-2xl md:text-3xl font-bold tracking-tight">Referenzprojekte in Dresden &amp; Sachsen</h2>
+          <p class="text-sm text-[#5F6B62] mt-1">
+            Entdecke Fassaden, Treppenhäuser und Sanierungen von echten Fachbetrieben – oder trage als Handwerker dein eigenes Projekt ein.
+          </p>
+        </div>
+        <span id="projectCount" class="inline-flex items-center gap-1.5 self-start md:self-auto text-xs font-semibold px-3 py-1.5 rounded-full bg-white border border-sand text-accent">
+          0 Projekte
+        </span>
+      </div>
+
+      <!-- Category Pills -->
+      <div id="categoryBar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <!-- injected by JS -->
+      </div>
+    </section>
+
+    <!-- Gallery View -->
+    <section id="galleryView">
+      <div id="projectGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <!-- injected by JS -->
+      </div>
+      <div id="emptyState" class="hidden text-center py-16 bg-white rounded-2xl border border-sand">
+        <p class="text-lg font-semibold mb-1">Keine Projekte gefunden</p>
+        <p class="text-sm text-[#5F6B62]">Versuche einen anderen Suchbegriff oder wähle eine andere Kategorie.</p>
+      </div>
+    </section>
+
+    <!-- Map View -->
+    <section id="mapView" class="hidden">
+      <div class="mb-3 p-3 rounded-xl bg-white border border-sand text-xs text-[#5F6B62] flex items-center justify-between gap-2">
+        <span id="mapHint">Tipp: Klicke auf einen Pin, um das Referenzfoto, Details und die ausführende Firma zu sehen.</span>
+        <button id="cancelPickBtn" onclick="cancelCoordPick()" class="hidden text-red-700 font-semibold underline shrink-0">Auswahl abbrechen</button>
+      </div>
+      <div id="map" class="border border-sand shadow-sm"></div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-sand bg-white/60 mt-10">
+    <div class="max-w-7xl mx-auto px-4 py-5 text-xs text-[#5F6B62] flex flex-col sm:flex-row justify-between gap-2">
+      <span><strong>MalerSpot</strong> · Referenz-Plattform für Maler- &amp; Lackierbetriebe in Dresden &amp; Umgebung</span>
+      <span>Eigene Einträge werden lokal in deinem Browser gespeichert (<code>localStorage</code>).</span>
+    </div>
+  </footer>
+
+  <!-- Detail Modal -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeModalOnBackdrop(event, 'detailModal')">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-sand">
+      <div class="relative">
+        <img id="modalImg" src="" alt="" class="w-full h-64 sm:h-80 object-cover bg-sand" />
+        <button onclick="closeModal('detailModal')" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 text-[#2C332E] font-bold shadow hover:bg-white flex items-center justify-center">✕</button>
+        <span id="modalCategory" class="absolute bottom-3 left-3 text-xs font-semibold px-3 py-1 rounded-full bg-[#3D5A45] text-white shadow"></span>
+      </div>
+      <div class="p-5 sm:p-6 space-y-5">
+        <div>
+          <h3 id="modalTitle" class="text-xl sm:text-2xl font-bold"></h3>
+          <p id="modalMeta" class="text-sm text-[#5F6B62] mt-1"></p>
+        </div>
+
+        <p id="modalDesc" class="text-sm leading-relaxed text-[#2C332E]"></p>
+
+        <!-- Extra Photos -->
+        <div id="modalExtraPhotosWrap" class="hidden">
+          <h4 class="text-xs font-semibold uppercase tracking-wider text-[#5F6B62] mb-2">Weitere Fotos</h4>
+          <div id="modalExtraPhotos" class="grid grid-cols-3 sm:grid-cols-4 gap-2"></div>
+        </div>
+
+        <!-- Company Card -->
+        <div class="p-4 rounded-xl bg-[#F7F5F0] border border-sand flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-[#5F6B62]">Ausgeführt durch</p>
+            <p id="modalCompany" class="text-base font-bold mt-0.5"></p>
+            <p id="modalCompanyLoc" class="text-xs text-[#5F6B62]"></p>
+          </div>
+          <a id="modalWebsite" href="#" target="_blank" rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-1.5 bg-accent text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition shrink-0">
+            Website der Firma öffnen ↗
+          </a>
+        </div>
+
+        <!-- Contact Form -->
+        <div class="border-t border-sand pt-4">
+          <h4 class="text-sm font-bold mb-2">Direkt anfragen</h4>
+          <form id="contactForm" onsubmit="submitContact(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input required type="text" placeholder="Dein Name" class="px-3 py-2 text-sm rounded-xl border border-sand focus:outline-none focus:ring-2 focus:ring-[#3D5A45]/30" />
+            <input required type="email" placeholder="Deine E-Mail" class="px-3 py-2 text-sm rounded-xl border border-sand focus:outline-none focus:ring-2 focus:ring-[#3D5A45]/30" />
+            <textarea required rows="2" placeholder="Kurze Beschreibung deines Vorhabens (z. B. Fassade, Treppenhaus, Lackierarbeiten)..."
+              class="sm:col-span-2 px-3 py-2 text-sm rounded-xl border border-sand focus:outline-none focus:ring-2 focus:ring-[#3D5A45]/30"></textarea>
+            <div class="sm:col-span-2 flex items-center justify-between gap-3">
+              <button type="submit" class="bg-accent text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition">Anfrage absenden</button>
+              <span id="contactSuccess" class="hidden text-xs font-semibold text-accent">✓ Anfrage vorgemerkt (Demo-Modus)</span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Project Modal -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onclick="closeModalOnBackdrop(event, 'addModal')">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-sand p-5 sm:p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-xl font-bold">Eigenes Projekt eintragen</h3>
+        <button onclick="closeModal('addModal')" class="w-8 h-8 rounded-full bg-sand text-[#2C332E] font-bold flex items-center justify-center">✕</button>
+      </div>
+      <form id="addForm" onsubmit="submitNewProject(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Projekttitel *</label>
+          <input required id="fTitle" type="text" placeholder="z. B. Altbaufassade Schillerplatz" class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Kategorie *</label>
+          <select id="fCategory" class="w-full px-3 py-2 rounded-xl border border-sand bg-white">
+            <option value="Fassadengestaltung">Fassadengestaltung</option>
+            <option value="Treppenhausgestaltung">Treppenhausgestaltung</option>
+            <option value="Innenraum &amp; Restaurierung">Innenraum &amp; Restaurierung</option>
+            <option value="Sanierung &amp; Denkmalpflege">Sanierung &amp; Denkmalpflege</option>
+            <option value="Gewerbe &amp; Öffentlich">Gewerbe &amp; Öffentlich</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Jahr</label>
+          <input id="fYear" type="number" value="2026" class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Ort / Straße *</label>
+          <input required id="fLocation" type="text" placeholder="z. B. Blasewitzer Str. 12, 01307 Dresden" class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Breitengrad (Lat)</label>
+          <input id="fLat" type="number" step="any" value="51.0504" class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Längengrad (Lng)</label>
+          <div class="flex gap-2">
+            <input id="fLng" type="number" step="any" value="13.7373" class="w-full px-3 py-2 rounded-xl border border-sand" />
+            <button type="button" onclick="startCoordPick()" class="px-3 py-2 rounded-xl bg-sand text-xs font-semibold shrink-0 hover:opacity-80">Karte</button>
+          </div>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Beschreibung *</label>
+          <textarea required id="fDesc" rows="2" placeholder="Was wurde genau gemacht (Anstrichsystem, Untergrund, Besonderheiten)?" class="w-full px-3 py-2 rounded-xl border border-sand"></textarea>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold mb-1">Referenzfoto hochladen (optional)</label>
+          <input id="fPhoto" type="file" accept="image/*" class="w-full text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Firmenname *</label>
+          <input required id="fCompany" type="text" placeholder="z. B. Malerbetrieb Muster GmbH" class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Website-URL (optional)</label>
+          <input id="fWebsite" type="url" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border border-sand" />
+        </div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('addModal')" class="px-4 py-2 rounded-xl border border-sand text-sm">Abbrechen</button>
+          <button type="submit" class="bg-accent text-white font-semibold px-5 py-2 rounded-xl text-sm">Speichern &amp; veröffentlichen</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const FALLBACK_SVG = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+        <rect width="800" height="500" fill="#E6E2D8"/>
+        <text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#3D5A45" font-family="sans-serif" font-size="26" font-weight="bold">MalerSpot Referenzfoto</text>
+        <text x="50%" y="56%" dominant-baseline="middle" text-anchor="middle" fill="#5F6B62" font-family="sans-serif" font-size="15">Bild konnte extern nicht geladen werden</text>
+      </svg>
+    `);
+
+    const CATEGORIES = [
+      'Alle',
+      'Fassadengestaltung',
+      'Treppenhausgestaltung',
+      'Innenraum & Restaurierung',
+      'Sanierung & Denkmalpflege',
+      'Gewerbe & Öffentlich'
+    ];
+
+    const DEFAULT_PROJECTS = [
+      // --- RICKINGER MALERBETRIEB DRESDEN ---
+      {
+        id: 'r-blasewitzer',
+        title: 'Blasewitzer Straße 34–44 – Fassadengestaltung',
+        category: 'Fassadengestaltung',
+        location: 'Blasewitzer Straße 34–44, Dresden',
+        coords: [51.0518, 13.7845],
+        year: 2020,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0001_2020-Blasewitzer-34-44-Fassade-2.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0002_2020-Blasewitzer-34-44-Fassade-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Umfassende Fassadengestaltung und Malerarbeiten im Wohnungsbau an der Blasewitzer Straße.'
+      },
+      {
+        id: 'r-goethe',
+        title: 'Goethestraße 21–25 – Wohnanlage',
+        category: 'Fassadengestaltung',
+        location: 'Goethestraße 21–25, Dresden',
+        coords: [51.0365, 13.7485],
+        year: 2019,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0005_2019-Goethestrasse-21-25-WG-D-5.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0006_2019-Goethestrasse-21-25-WG-D-4.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0007_2019-Goethestrasse-21-25-WG-D-3.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassaden- und Instandsetzungsarbeiten für die Wohnungsgenossenschaft.'
+      },
+      {
+        id: 'r-florian',
+        title: 'Florian-Geyer-Straße 2–18 – Fassade',
+        category: 'Fassadengestaltung',
+        location: 'Florian-Geyer-Straße 2–18, Dresden',
+        coords: [51.0539, 13.7634],
+        year: 2019,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0010_Florian-Geyer-Strasse-2-18-1.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0012_Florian-Geyer-Strasse-2-18-1-4.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadenanstrich und Instandsetzung im Wohnungsbau in der Johannstadt.'
+      },
+      {
+        id: 'r-spreewalder',
+        title: 'Spreewalder Straße 2–54 – WGS Wohnanlage',
+        category: 'Fassadengestaltung',
+        location: 'Spreewalder Straße 2–54, Dresden',
+        coords: [51.0112, 13.7891],
+        year: 2018,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0014_2018-Spreewalder-Strasse-2-54-WGS-4.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0015_2018-Spreewalder-Strasse-2-54-WGS-3.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0016_2018-Spreewalder-Strasse-2-54-WGS-2.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0017_2018-Spreewalder-Strasse-2-54-WGS-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadensanierung und Farbgestaltung der Wohnungsgenossenschaftsanlage.'
+      },
+      {
+        id: 'r-nassau',
+        title: 'Nassausiedlung 30–48 – Fassadensanierung',
+        category: 'Fassadengestaltung',
+        location: 'Nassausiedlung 30–48, Coswig',
+        coords: [51.1352, 13.5912],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0020_2016-Nassausiedlung-30-48-Coswig-8.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0021_2016-Nassausiedlung-30-48-Coswig-7.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0022_2016-Nassausiedlung-30-48-Coswig-6.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0027_2016-Nassausiedlung-30-48-Coswig-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Umfangreiche Sanierung und Neugestaltung mehrerer Mehrfamilienhäuser in Coswig.'
+      },
+      {
+        id: 'r-marienberger',
+        title: 'Marienberger Straße – Wohngebäude',
+        category: 'Fassadengestaltung',
+        location: 'Marienberger Straße, Dresden',
+        coords: [51.0285, 13.7985],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0029_2016-Marienberger-Strasse-.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0030_2016-Marienberger-Strasse-4.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0031_2016-Marienberger-Strasse-3.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadenbeschichtung und farbliche Instandsetzung.'
+      },
+      {
+        id: 'r-karlmarx',
+        title: 'Karl-Marx-Straße 43 – Fassade',
+        category: 'Fassadengestaltung',
+        location: 'Karl-Marx-Straße 43, Dresden',
+        coords: [51.1165, 13.7765],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0003_2016-Karl-Marx-Strasse-43-4.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0002_2016-Karl-Marx-Strasse-43-5.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0000_2016-Karl-Marx-Strasse-43-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassaden- und Malerarbeiten am Wohngebäude.'
+      },
+      {
+        id: 'r-mittelfeld',
+        title: 'Am Mittelfeld 6 – Coswig',
+        category: 'Fassadengestaltung',
+        location: 'Am Mittelfeld 6, Coswig',
+        coords: [51.1292, 13.5745],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0009_2016-Am-Mittelfeld-6-Coswig-1.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadengestaltung eines Mehrfamilienhauses in Coswig.'
+      },
+      {
+        id: 'r-koetzschenbrodaer',
+        title: 'Kötzschenbrodaer Straße 35',
+        category: 'Fassadengestaltung',
+        location: 'Kötzschenbrodaer Straße 35, Dresden',
+        coords: [51.0842, 13.7025],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0012_2015Koetzschenbrodaer-Str.-35-.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0016_2015Koetzschenbrodaer-Str.-35-3.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0014_2015Koetzschenbrodaer-Str.-35-5.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Maler- und Fassadenarbeiten in Dresden-Kaditz/Mickten.'
+      },
+      {
+        id: 'r-paradies',
+        title: 'Paradiesstraße 16–38 – Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Paradiesstraße 16–38, Dresden',
+        coords: [51.0289, 13.7438],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0001_2015-Paradiesstrasse-16-38-Dresden-2.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0000_2015-Paradiesstrasse-16-38-Dresden-3.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Umfassende Fassadenrenovierung im Wohnungsbau.'
+      },
+      {
+        id: 'r-ringpark',
+        title: 'Am Ringpark 35 – Coswig',
+        category: 'Fassadengestaltung',
+        location: 'Am Ringpark 35, Coswig',
+        coords: [51.1245, 13.5835],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0009_2015-Am-Ringpark-35-Coswig-2.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0007_2015-Am-Ringpark-35-Coswig-4.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0005_2015-Am-Ringpark-35-Coswig-6.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0003_2015-Am-Ringpark-35-Coswig-8.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadensanierung und Anstricharbeiten in Coswig.'
+      },
+      {
+        id: 'r-radebeuler',
+        title: 'Radebeuler Straße 3–5 – Coswig',
+        category: 'Fassadengestaltung',
+        location: 'Radebeuler Straße 3–5, Coswig',
+        coords: [51.1218, 13.5955],
+        year: 2014,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0012_2014-Radebeuler-Strasse-3-5-Coswig-2.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadengestaltung an einem Mehrfamilienhaus.'
+      },
+      {
+        id: 'r-winterberg',
+        title: 'Winterbergstraße 74–76 – Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Winterbergstraße 74–76, Dresden',
+        coords: [51.0282, 13.7912],
+        year: 2012,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0017_2012-Winterbergstrasse-74-76-5.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0015_2012-Winterbergstrasse-74-76-1.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0014_2012-Winterbergstrasse-74-76-3.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadensanierung und Farbgestaltung im Dresdner Südosten.'
+      },
+      {
+        id: 'r-amsee',
+        title: 'Am See 9–17 – Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Am See 9–17, Dresden',
+        coords: [51.0492, 13.7295],
+        year: 2011,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0024_2011-Am-See-9-17-Dresden-3.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0022_2011-Am-See-9-17-Dresden-5.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0019_2011-Am-See-9-17-Dresden-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadengestaltung in zentraler Dresdner Lage.'
+      },
+      {
+        id: 'r-lindenstr',
+        title: 'Lindenstraße 17 – Coswig',
+        category: 'Fassadengestaltung',
+        location: 'Lindenstraße 17, Coswig',
+        coords: [51.1268, 13.5778],
+        year: 2010,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0002_2010-Lindenstr.-17-Coswig-2.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0001_2010-Lindenstr.-17-Coswig-3.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/07/rickinger__0000_2010-Lindenstr.-17-Coswig-4.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadenanstrich und Renovierungsarbeiten in Coswig.'
+      },
+      {
+        id: 'r-prager',
+        title: 'Prager Straße – Dresden',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Prager Straße, 01069 Dresden',
+        coords: [51.0445, 13.7358],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Prager-Str.-004.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Maler- und Beschichtungsarbeiten im Zentrum von Dresden.'
+      },
+      {
+        id: 'r-drewag',
+        title: 'DREWAG Gebäude – Dresden',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Dresden',
+        coords: [51.0502, 13.7195],
+        year: 2014,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/DREWAG-003.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Beschichtungs- und Malerarbeiten für den Dresdner Energieversorger.'
+      },
+      {
+        id: 'r-bergmannstr',
+        title: 'Bergmannstraße 22 – Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Bergmannstraße 22, 01309 Dresden',
+        coords: [51.0448, 13.7885],
+        year: 2013,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Bergmannstr.-22-003.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassaden- und Malerarbeiten in Dresden-Striesen.'
+      },
+      {
+        id: 'r-duerr',
+        title: 'Dürrröhrsdorf – WDVS-Fassade',
+        category: 'Fassadengestaltung',
+        location: 'Dürrröhrsdorf-Dittersbach',
+        coords: [51.0315, 13.9875],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Duerrroehrsdorf-WDVS-005.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Duerrroehrsdorf-WDVS-009.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Wärmedämmverbundsystem (WDVS) und Fassadenanstrich.'
+      },
+      {
+        id: 'r-luisenhof',
+        title: 'Luisenhof – Dresden-Weißer Hirsch',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Bergbahnstraße 8, 01324 Dresden',
+        coords: [51.0578, 13.8165],
+        year: 2008,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Luisenhof-2008-002.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fassadensanierung und Malerarbeiten am bekannten Ausflugsrestaurant über der Elbe.'
+      },
+      {
+        id: 'r-yenidze',
+        title: 'Yenidze – Fassade & Innenarbeiten',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Weißeritzstraße 3, 01067 Dresden',
+        coords: [51.0592, 13.7267],
+        year: 1995,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Yenitze3.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Yenitze4.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Denkmalgerechte Fassaden- und Malerarbeiten am berühmten Dresdner Wahrzeichen.'
+      },
+      {
+        id: 'r-finanz',
+        title: 'Sächsisches Finanzministerium',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Carolaplatz 1, 01097 Dresden',
+        coords: [51.0574, 13.7469],
+        year: 2015,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Finanzministerium07.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Finanzministerium09.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Finanzministerium11.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Finanzministerium16.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Restaurierungs- und Beschichtungsarbeiten im historischen Regierungsgebäude.'
+      },
+      {
+        id: 'r-zwinger',
+        title: 'Dresdner Zwinger',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Sophienstraße, 01067 Dresden',
+        coords: [51.0531, 13.7336],
+        year: 2012,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Zwinger2-1.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Restaurierungs- und Malerarbeiten am historischen Zwinger.'
+      },
+      {
+        id: 'r-staendehaus',
+        title: 'Ständehaus Dresden',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Schloßplatz 1, 01067 Dresden',
+        coords: [51.0531, 13.7405],
+        year: 2012,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Staendehaus1-1.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Staendehaus4-1.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Denkmalpflegerische Maler- und Restaurierungsarbeiten am Ständehaus.'
+      },
+      {
+        id: 'r-kempinski',
+        title: 'Hotel Taschenbergpalais Kempinski',
+        category: 'Innenraum & Restaurierung',
+        location: 'Taschenberg 3, 01067 Dresden',
+        coords: [51.0522, 13.7357],
+        year: 2014,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Kempinski_taschenberpalais2.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Hochwertige Innenraum- und Restaurierungsarbeiten im historischen Palais.'
+      },
+      {
+        id: 'r-wachwitz',
+        title: 'Elbterrasse Wachwitz',
+        category: 'Fassadengestaltung',
+        location: 'Dresden-Wachwitz',
+        coords: [51.0448, 13.8295],
+        year: 1997,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Elbterrasse_Wachwitz_vorher.jpg',
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Malerarbeiten innen und außen an den Elbterrassen in Wachwitz.'
+      },
+      {
+        id: 'r-treppe',
+        title: 'Historisches Treppenhaus (Sanierung)',
+        category: 'Treppenhausgestaltung',
+        location: 'Dresden',
+        coords: [51.0645, 13.7525],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/TREPPE2.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/TREPPE1.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/TREPPE4.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Aufarbeitung und Neugestaltung eines historischen Treppenhauses.'
+      },
+      {
+        id: 'r-schmuck',
+        title: 'Dekorative Schmucktechniken',
+        category: 'Innenraum & Restaurierung',
+        location: 'Dresden',
+        coords: [51.0585, 13.7605],
+        year: 2016,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Schmucktechniken-001.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Schmucktechniken-011.jpg',
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Schmucktechniken-016.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Hochwertige Wand- und Oberflächengestaltung mit dekorativen Schmucktechniken.'
+      },
+      {
+        id: 'r-schwimmhalle',
+        title: 'Spezialauftrag Schwimmhalle Leipzig',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Leipzig',
+        coords: [51.3397, 12.3731],
+        year: 2018,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Spezialauftrag_Referenz_Schwimmhalle_Leipzig__0001_DSC_7348.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Spezialauftrag_Referenz_Schwimmhalle_Leipzig__0002_DSC_7213.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Feuchtigkeitsbeständige Spezialbeschichtungen im Schwimmhallen-Innenraum.'
+      },
+      {
+        id: 'r-beton',
+        title: 'Betoninstandsetzung Coswig',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Coswig',
+        coords: [51.1312, 13.5812],
+        year: 2017,
+        photoUrl: 'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Betoninstandsetzung_Coswig3.jpg',
+        extraPhotos: [
+          'https://www.rickinger-dresden.de/web2021/wp-content/uploads/2021/06/Betoninstandsetzung_Coswig4.jpg'
+        ],
+        company: { name: 'Rickinger Malerbetrieb Dresden', website: 'https://rickinger-dresden.de/referenzen-rickinger/', location: 'Dresden' },
+        description: 'Fachgerechte Betoninstandsetzung und Schutzbeschichtung.'
+      },
+
+      // --- WULF MOTHES MALERBETRIEB ---
+      {
+        id: 'm-blockhaus',
+        title: 'Blockhaus Dresden',
+        category: 'Sanierung & Denkmalpflege',
+        location: 'Große Meißner Str. 1, 01097 Dresden',
+        coords: [51.0566, 13.7402],
+        year: 2023,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2023/09/MM_Blockhaus_Dresden_1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2023/09/MM_Blockhaus_Dresden_2.jpg',
+          'https://www.maler-mothes.de/wp-content/uploads/2023/09/MM_Blockhaus_Dresden_3.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Maler- und Restaurierungsarbeiten im denkmalgeschützten Blockhaus an der Augustusbrücke.'
+      },
+      {
+        id: 'm-mpi',
+        title: 'Max-Planck-Institut Dresden',
+        category: 'Innenraum & Restaurierung',
+        location: 'Pfotenhauerstraße 108, 01307 Dresden',
+        coords: [51.0595, 13.7842],
+        year: 2023,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2023/09/MM_Max-Planck-Institut_1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2023/09/MM_Max-Planck-Institut_2.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Hochwertige Innenraum- und Funktionsbeschichtungen im Forschungsgebäude.'
+      },
+      {
+        id: 'm-uniklinik',
+        title: 'Universitätsklinikum Dresden – Haus 32',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Fetscherstraße 74, 01307 Dresden',
+        coords: [51.0569, 13.7785],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/02/IMG_7141-55ab3fe2-503811ba@746ll.jpg',
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Malerarbeiten im Neubau des Universitätsklinikums Dresden.'
+      },
+      {
+        id: 'm-wettiner',
+        title: 'Wettiner Platz Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Wettiner Platz, 01067 Dresden',
+        coords: [51.0532, 13.7245],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/02/FGJJ1350-5fab4867-503811ba@746ll.jpg',
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Fassaden- und Innenraumgestaltung am Wettiner Platz.'
+      },
+      {
+        id: 'm-lange',
+        title: 'Boutique Lange & Söhne am Neumarkt',
+        category: 'Innenraum & Restaurierung',
+        location: 'Neumarkt, 01067 Dresden',
+        coords: [51.0519, 13.7408],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/02/IMG_1172-5ff91b16-503811ba@746ll.jpg',
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Feine Maler- und Oberflächengestaltung im exklusiven Ladenbau am Dresdner Neumarkt.'
+      },
+      {
+        id: 'm-alpine',
+        title: 'Alpine Showroom Dresden',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Dresden',
+        coords: [51.0412, 13.7612],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/09/1_Alpine-Showroom-Dresden.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/2_Alpine-Showroom-Dresden.jpg',
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/3_Alpine-Showroom-Dresden.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Innenausbau und Malerarbeiten im modernen Fahrzeug-Showroom.'
+      },
+      {
+        id: 'm-zschach',
+        title: 'Kaufhaus „Zschach“ – Dresden',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Dresden-Großzschachwitz',
+        coords: [51.0052, 13.8398],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/09/1_Zschach.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/2_Zschach.jpg',
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/3_Zschach.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Fassaden- und Innenraumgestaltung am Kaufhaus in Großzschachwitz.'
+      },
+      {
+        id: 'm-nickerner',
+        title: 'WiD Nickerner Weg – Dresden',
+        category: 'Fassadengestaltung',
+        location: 'Nickerner Weg, Dresden',
+        coords: [50.9985, 13.8012],
+        year: 2021,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2021/04/Malerarbeiten-WiD-Nickerner-Weg-1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2021/04/Malerarbeiten-WiD-Nickerner-Weg-2.jpg',
+          'https://www.maler-mothes.de/wp-content/uploads/2021/04/Malerarbeiten-WiD-Nickerner-Weg-3.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Malerarbeiten im Wohnungsbau für die Wohnen in Dresden GmbH.'
+      },
+      {
+        id: 'm-foersterling',
+        title: 'Försterlinggebiet – Komplettsanierung',
+        category: 'Treppenhausgestaltung',
+        location: 'Dresden-Großzschachwitz',
+        coords: [51.0038, 13.8415],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/09/1_Foersterlinggebiet.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/2_Foersterlinggebiet.jpg',
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/3_Foersterlinggebiet.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-kompettsanierung/', location: 'Dresden' },
+        description: 'Modernisierung von 165 Wohnungen inklusive Treppenhäusern im Försterlinggebiet.'
+      },
+      {
+        id: 'm-papstdorfer',
+        title: 'Papstdorfer Straße 1–55 – Treppenhäuser',
+        category: 'Treppenhausgestaltung',
+        location: 'Papstdorfer Straße 1–55, Dresden',
+        coords: [51.0155, 13.8165],
+        year: 2020,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2020/09/Papstdorfer1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2020/09/Papstdorfer2.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-kompettsanierung/', location: 'Dresden' },
+        description: 'Neugestaltung der Treppenhäuser und Modernisierung von 28 Hauseingängen.'
+      },
+      {
+        id: 'm-itl',
+        title: 'ITL Eisenbahngesellschaft – Pirna',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Pirna',
+        coords: [50.9625, 13.9412],
+        year: 2022,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2022/01/ITL-001.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2022/01/ITL-002.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-kompettsanierung/', location: 'Dresden' },
+        description: 'Innenausbau und Malerarbeiten in Pirna.'
+      },
+      {
+        id: 'm-timberjacks',
+        title: 'Timberjacks Bannewitz',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Bannewitz bei Dresden',
+        coords: [50.9965, 13.7195],
+        year: 2026,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2026/11/timberjacks-bannewitz-1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2026/11/timberjacks-bannewitz-2.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Malerarbeiten im Gastronomie-Neubau in Bannewitz.'
+      },
+      {
+        id: 'm-felsenbuehne',
+        title: 'Felsenbühne Rathen',
+        category: 'Gewerbe & Öffentlich',
+        location: 'Kurort Rathen (Sächsische Schweiz)',
+        coords: [50.9632, 14.0842],
+        year: 2022,
+        photoUrl: 'https://www.maler-mothes.de/wp-content/uploads/2022/06/Felsenbuehne1.jpg',
+        extraPhotos: [
+          'https://www.maler-mothes.de/wp-content/uploads/2022/06/Felsenbuehne2.jpg'
+        ],
+        company: { name: 'Wulf Mothes Malerbetrieb', website: 'https://maler-mothes.de/referenzen-malerarbeiten/', location: 'Dresden' },
+        description: 'Maler- und Beschichtungsarbeiten an der berühmten Naturbühne.'
+      },
+
+      // --- DIE VOLLMALER (COSWIG / DRESDEN / RADEBEUL) ---
+      {
+        id: 'v-radebeul-treppe',
+        title: 'Altbau-Treppenhaus mit Ornamenten',
+        category: 'Treppenhausgestaltung',
+        location: 'Radebeul / Weinböhla',
+        coords: [51.1065, 13.6612],
+        year: 2021,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2021/04/040_maler_radebeul_weinboehla_treppenhauswaende_altbau_ornamente_farbgestaltung_01.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Farbgestaltung und ornamentale Aufarbeitung von Treppenhauswänden im Altbau.'
+      },
+      {
+        id: 'v-coswig-marmor',
+        title: 'Treppenhaus in Marmor-Optik',
+        category: 'Treppenhausgestaltung',
+        location: 'Coswig / Dresden',
+        coords: [51.1282, 13.5789],
+        year: 2021,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2021/04/038_maler_coswig_dresden_treppenhaus_wandgestaltung_naturstein_marmor_nachbildung_farbtechnik_02.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Wandgestaltung mit Naturstein- und Marmor-Nachbildung auf Farbbasis.'
+      },
+      {
+        id: 'v-coswig-iw65',
+        title: 'Fassadenanstrich Plattenbau IW 65',
+        category: 'Fassadengestaltung',
+        location: 'Coswig (Spitzgrund)',
+        coords: [51.1325, 13.5882],
+        year: 2020,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2020/03/014_vollmaler-coswig_fassadenanstrich_plattenbau_IW65_01.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Farbliche Neugestaltung und Wetterschutz-Fassadenanstrich im Wohngebiet Spitzgrund.'
+      },
+      {
+        id: 'v-meissen',
+        title: 'Altbauwohnung & Wohnzimmer – Meißen',
+        category: 'Innenraum & Restaurierung',
+        location: 'Meißen / Klipphausen',
+        coords: [51.1636, 13.4775],
+        year: 2021,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2021/04/039_malerbetrieb_meissen_klipphausen_renovierung_wohnzimmer02.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Komplettrenovierung und hochwertige Wandgestaltung im Altbau.'
+      },
+      {
+        id: 'v-beton-kueche',
+        title: 'Fugenlose Beton-Optik Spachteltechnik',
+        category: 'Innenraum & Restaurierung',
+        location: 'Raum Dresden / Meißen',
+        coords: [51.0925, 13.6215],
+        year: 2020,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2020/03/018_maler_kueche_arbeitsplatte_beton-optik_spachtel_ausgleichsmasse_03.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Fugenlose Spachtel- und Ausgleichsmasse in moderner Beton-Optik.'
+      },
+      {
+        id: 'v-radebeul-eigenheim',
+        title: 'Fassadenanstrich Eigenheim – Radebeul',
+        category: 'Fassadengestaltung',
+        location: 'Radebeul',
+        coords: [51.1025, 13.6712],
+        year: 2020,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2020/03/021_maler-radebeul_vollmaler_anstrich-eigenheim_03.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Wetterschutz- und Fassadenanstrich eines Einfamilienhauses in Radebeul.'
+      },
+      {
+        id: 'v-beige-fassade',
+        title: 'Fassadenanstrich in warmem Beige',
+        category: 'Fassadengestaltung',
+        location: 'Dresden / Coswig',
+        coords: [51.1195, 13.6025],
+        year: 2020,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2020/02/033_maler_dresden-coswig_fassadenanstrich_hausfarbe_beige_02.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Zeitlose Fassadengestaltung in natürlichen Sand- und Beigetönen.'
+      },
+      {
+        id: 'v-stuck-licht',
+        title: 'Stuckleisten & indirekte Beleuchtung',
+        category: 'Innenraum & Restaurierung',
+        location: 'Dresden',
+        coords: [51.0725, 13.7195],
+        year: 2020,
+        photoUrl: 'https://die-vollmaler.de/wp-content/uploads/2020/02/032_ausbau-dresden_wohnzimmer_indirektes-licht_stuckleiste-beleuchtung_04.jpg',
+        company: { name: 'Die Vollmaler', website: 'https://die-vollmaler.de/referenzen/', location: 'Coswig bei Dresden' },
+        description: 'Innenausbau mit Stuckleisten und integrierter indirekter LED-Beleuchtung.'
+      }
+    ];
+
+    let activeCategory = 'Alle';
+    let searchTerm = '';
+    let projects = [];
+    let map = null;
+    let markersLayer = null;
+    let isPickingCoord = false;
+
+    function loadProjects() {
+      let saved = [];
+      try {
+        saved = JSON.parse(localStorage.getItem('malerspot_custom_projects') || '[]');
+      } catch (e) { saved = []; }
+      projects = [...saved, ...DEFAULT_PROJECTS];
+    }
+
+    function renderCategories() {
+      const bar = document.getElementById('categoryBar');
+      bar.innerHTML = CATEGORIES.map(cat => {
+        const active = cat === activeCategory;
+        return `<button onclick="setCategory('${cat}')" class="whitespace-nowrap px-4 py-1.5 rounded-full text-xs font-semibold border transition ${
+          active
+            ? 'bg-accent text-white border-[#3D5A45] shadow-sm'
+            : 'bg-white text-[#2C332E] border-sand hover:border-[#3D5A45]/50'
+        }">${cat}</button>`;
+      }).join('');
+    }
+
+    function setCategory(cat) {
+      activeCategory = cat;
+      renderCategories();
+      renderGallery();
+      if (map) renderMarkers();
+    }
+
+    function getFilteredProjects() {
+      const q = searchTerm.trim().toLowerCase();
+      return projects.filter(p => {
+        const matchCat = activeCategory === 'Alle' || p.category === activeCategory;
+        const matchQ = !q ||
+          p.title.toLowerCase().includes(q) ||
+          p.location.toLowerCase().includes(q) ||
+          p.company.name.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          (p.description || '').toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+    }
+
+    function renderGallery() {
+      const list = getFilteredProjects();
+      document.getElementById('projectCount').textContent = `${list.length} Projekte`;
+      const grid = document.getElementById('projectGrid');
+      const empty = document.getElementById('emptyState');
+
+      if (!list.length) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      grid.innerHTML = list.map(p => `
+        <article onclick="openDetail('${p.id}')" class="group cursor-pointer bg-white rounded-2xl overflow-hidden border border-sand shadow-sm hover:shadow-md transition flex flex-col">
+          <div class="relative h-52 bg-sand overflow-hidden">
+            <img src="${p.photoUrl}" alt="${p.title}" loading="lazy"
+              onerror="this.onerror=null;this.src=FALLBACK_SVG;"
+              class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+            <span class="absolute top-3 left-3 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/95 text-accent shadow-sm">
+              ${p.category}
+            </span>
+          </div>
+          <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div>
+              <h3 class="font-bold text-base leading-snug group-hover:text-accent transition">${p.title}</h3>
+              <p class="text-xs text-[#5F6B62] mt-1">${p.location} · ${p.year || ''}</p>
+            </div>
+            <div class="flex items-center justify-between pt-2.5 border-t border-sand text-xs">
+              <span class="font-semibold text-[#2C332E] truncate pr-2">${p.company.name}</span>
+              <span class="text-accent font-semibold shrink-0">Details →</span>
+            </div>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    function switchView(view) {
+      const gal = document.getElementById('galleryView');
+      const mapV = document.getElementById('mapView');
+      const tG = document.getElementById('tabGallery');
+      const tM = document.getElementById('tabMap');
+
+      if (view === 'map') {
+        gal.classList.add('hidden');
+        mapV.classList.remove('hidden');
+        tM.className = 'px-3.5 py-1.5 text-sm font-medium rounded-lg bg-white text-[#2C332E] shadow-sm transition';
+        tG.className = 'px-3.5 py-1.5 text-sm font-medium rounded-lg text-[#5F6B62] hover:text-[#2C332E] transition';
+        initMap();
+        setTimeout(() => { map.invalidateSize(); renderMarkers(); }, 100);
+      } else {
+        mapV.classList.add('hidden');
+        gal.classList.remove('hidden');
+        tG.className = 'px-3.5 py-1.5 text-sm font-medium rounded-lg bg-white text-[#2C332E] shadow-sm transition';
+        tM.className = 'px-3.5 py-1.5 text-sm font-medium rounded-lg text-[#5F6B62] hover:text-[#2C332E] transition';
+      }
+    }
+
+    function initMap() {
+      if (map) return;
+      map = L.map('map').setView([51.0504, 13.7373], 12);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+      markersLayer = L.layerGroup().addTo(map);
+
+      map.on('click', (e) => {
+        if (!isPickingCoord) return;
+        document.getElementById('fLat').value = e.latlng.lat.toFixed(5);
+        document.getElementById('fLng').value = e.latlng.lng.toFixed(5);
+        cancelCoordPick();
+        openAddModal();
+      });
+    }
+
+    function renderMarkers() {
+      if (!markersLayer) return;
+      markersLayer.clearLayers();
+      getFilteredProjects().forEach(p => {
+        if (!p.coords || p.coords.length !== 2) return;
+        const m = L.marker(p.coords).addTo(markersLayer);
+        m.bindPopup(`
+          <div style="width:200px;font-family:sans-serif;">
+            <img src="${p.photoUrl}" onerror="this.onerror=null;this.src=FALLBACK_SVG;"
+              style="width:100%;height:105px;object-fit:cover;border-radius:6px;margin-bottom:6px;background:#E6E2D8;" />
+            <div style="font-weight:700;font-size:13px;line-height:1.25;margin-bottom:2px;">${p.title}</div>
+            <div style="font-size:11px;color:#5F6B62;margin-bottom:6px;">${p.company.name}</div>
+            <button onclick="openDetail('${p.id}')"
+              style="width:100%;background:#3D5A45;color:#fff;border:none;border-radius:6px;padding:6px;font-size:12px;font-weight:600;cursor:pointer;">
+              Details öffnen
+            </button>
+          </div>
+        `);
+      });
+    }
+
+    function openDetail(id) {
+      const p = projects.find(x => x.id === id);
+      if (!p) return;
+      const img = document.getElementById('modalImg');
+      img.onerror = function() { this.onerror = null; this.src = FALLBACK_SVG; };
+      img.src = p.photoUrl;
+      img.alt = p.title;
+      document.getElementById('modalCategory').textContent = p.category;
+      document.getElementById('modalTitle').textContent = p.title;
+      document.getElementById('modalMeta').textContent = `${p.location}${p.year ? ' · ' + p.year : ''}`;
+      document.getElementById('modalDesc').textContent = p.description || '';
+      document.getElementById('modalCompany').textContent = p.company.name;
+      document.getElementById('modalCompanyLoc').textContent = p.company.location || '';
+      const web = document.getElementById('modalWebsite');
+      if (p.company.website) {
+        web.href = p.company.website;
+        web.classList.remove('hidden');
+      } else {
+        web.classList.add('hidden');
+      }
+
+      const extraWrap = document.getElementById('modalExtraPhotosWrap');
+      const extraDiv = document.getElementById('modalExtraPhotos');
+      if (p.extraPhotos && p.extraPhotos.length) {
+        extraWrap.classList.remove('hidden');
+        extraDiv.innerHTML = p.extraPhotos.map(url => `
+          <img src="${url}" onerror="this.onerror=null;this.src=FALLBACK_SVG;"
+            onclick="document.getElementById('modalImg').src='${url}'"
+            class="h-20 w-full object-cover rounded-lg cursor-pointer border border-sand hover:opacity-80" />
+        `).join('');
+      } else {
+        extraWrap.classList.add('hidden');
+        extraDiv.innerHTML = '';
+      }
+
+      document.getElementById('contactSuccess').classList.add('hidden');
+      document.getElementById('detailModal').classList.remove('hidden');
+    }
+
+    function submitContact(e) {
+      e.preventDefault();
+      document.getElementById('contactSuccess').classList.remove('hidden');
+      e.target.reset();
+    }
+
+    function openAddModal() {
+      document.getElementById('addModal').classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function closeModalOnBackdrop(e, id) {
+      if (e.target.id === id) closeModal(id);
+    }
+
+    function startCoordPick() {
+      isPickingCoord = true;
+      closeModal('addModal');
+      switchView('map');
+      document.getElementById('mapHint').textContent = '📍 Klicke jetzt auf die gewünschte Stelle auf der Karte, um die Koordinaten zu übernehmen.';
+      document.getElementById('cancelPickBtn').classList.remove('hidden');
+    }
+
+    function cancelCoordPick() {
+      isPickingCoord = false;
+      document.getElementById('mapHint').textContent = 'Tipp: Klicke auf einen Pin, um das Referenzfoto, Details und die ausführende Firma zu sehen.';
+      document.getElementById('cancelPickBtn').classList.add('hidden');
+    }
+
+    function submitNewProject(e) {
+      e.preventDefault();
+      const fileInput = document.getElementById('fPhoto');
+      const finishSave = (photoDataUrl) => {
+        const newP = {
+          id: 'custom-' + Date.now(),
+          title: document.getElementById('fTitle').value.trim(),
+          category: document.getElementById('fCategory').value,
+          location: document.getElementById('fLocation').value.trim(),
+          coords: [
+            parseFloat(document.getElementById('fLat').value) || 51.0504,
+            parseFloat(document.getElementById('fLng').value) || 13.7373
+          ],
+          year: parseInt(document.getElementById('fYear').value, 10) || 2026,
+          photoUrl: photoDataUrl || FALLBACK_SVG,
+          company: {
+            name: document.getElementById('fCompany').value.trim(),
+            website: document.getElementById('fWebsite').value.trim(),
+            location: document.getElementById('fLocation').value.trim()
+          },
+          description: document.getElementById('fDesc').value.trim()
+        };
+        let saved = [];
+        try { saved = JSON.parse(localStorage.getItem('malerspot_custom_projects') || '[]'); } catch (_) {}
+        saved.unshift(newP);
+        localStorage.setItem('malerspot_custom_projects', JSON.stringify(saved));
+        projects.unshift(newP);
+        renderGallery();
+        if (map) renderMarkers();
+        e.target.reset();
+        closeModal('addModal');
+      };
+
+      if (fileInput.files && fileInput.files[0]) {
+        const reader = new FileReader();
+        reader.onload = (ev) => finishSave(ev.target.result);
+        reader.readAsDataURL(fileInput.files[0]);
+      } else {
+        finishSave('');
+      }
+    }
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      searchTerm = e.target.value;
+      renderGallery();
+      if (map) renderMarkers();
+    });
+
+    loadProjects();
+    renderCategories();
+    renderGallery();
+  </script>
+</body>
+</html>
